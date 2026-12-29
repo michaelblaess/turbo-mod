@@ -2,6 +2,8 @@
 
 import type { RepoEntry } from '../types'
 
+// A status in the background must not lock the index, a commit running at the same time would fail
+export const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0' }
 export const STATUS_ARGV = ['git', 'status', '--porcelain=v2', '--branch'] as const
 export const FETCH_ARGV = ['git', 'fetch', '--quiet'] as const
 // Fast-forward only: a pull never creates a merge commit and never rewrites local work
@@ -57,7 +59,16 @@ export const repoCounts = (repo: RepoEntry): string =>
 // One call for both: the top folder of the repo and the commit it stands on. Fails outside a repo.
 export const TOP_HEAD_ARGV = ['git', 'rev-parse', '--show-toplevel', 'HEAD'] as const
 // Every untracked file by name instead of one line per folder
-export const CHANGES_ARGV = ['git', 'status', '--porcelain=v2', '--branch', '--untracked-files=all'] as const
+// quotePath off: names with umlauts come as they are instead of quoted
+export const CHANGES_ARGV = [
+  'git',
+  '-c',
+  'core.quotePath=false',
+  'status',
+  '--porcelain=v2',
+  '--branch',
+  '--untracked-files=all',
+] as const
 
 /** A file a shell command touched, as git names it: relative to the top folder, forward slashes. */
 export type ChangeEntry = { path: string; isNew: boolean; isGone: boolean }
@@ -65,6 +76,8 @@ export type ChangeEntry = { path: string; isNew: boolean; isGone: boolean }
 /** Files changed between two commits, without rename detection: a rename is one gone and one new. */
 export const diffArgv = (before: string, after: string): string[] => [
   'git',
+  '-c',
+  'core.quotePath=false',
   'diff',
   '--name-status',
   '--no-renames',

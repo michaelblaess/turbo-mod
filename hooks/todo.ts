@@ -6,7 +6,8 @@ import type { TodoItem } from '../types'
 /** Name of the list below the home folder. It lies outside every git repo on purpose. */
 export const TODO_FILE = '.claude/turbo-mod-todo.md'
 
-const ROW = /^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/
+// The \r is the rest of a Windows line ending when a file was split at \n
+const ROW = /^\s*[-*]\s+\[( |x|X)\]\s+(.*?)\r?$/
 // The day a task was noted, as an HTML comment at the end of its line. Markdown does not show it,
 // so the file stays readable by hand.
 const STAMP = /\s*<!--\s*(\d{4}-\d{2}-\d{2})\s*-->\s*$/
@@ -76,9 +77,10 @@ export const addTodo = (content: string, text: string, addedOn = ''): string => 
   const clean = cleanTodoText(text)
   if (clean.length === 0) return content
 
-  const body = content.length === 0 || content.endsWith('\n') ? content : `${content}\n`
+  const end = content.includes('\r\n') ? '\r\n' : '\n'
+  const body = content.length === 0 || content.endsWith('\n') ? content : `${content}${end}`
 
-  return `${body}${formatTodo({ text: clean, isDone: false, addedOn })}\n`
+  return `${body}${formatTodo({ text: clean, isDone: false, addedOn })}${end}`
 }
 
 // The file may have been edited by hand since the pane drew it. The task is therefore found by
@@ -99,12 +101,13 @@ export const changeTodo = (content: string, item: TodoItem, change: (now: TodoIt
   const at = findRow(rows, item)
   if (at < 0) return content
 
-  const now = parseRow(rows[at] ?? '', at)
+  const row = rows[at] ?? ''
+  const now = parseRow(row, at)
   if (now === undefined) return content
 
   const next = change(now)
   if (next === undefined) rows.splice(at, 1)
-  else if (cleanTodoText(next.text).length > 0) rows[at] = formatTodo(next)
+  else if (cleanTodoText(next.text).length > 0) rows[at] = `${formatTodo(next)}${row.endsWith('\r') ? '\r' : ''}`
 
   return rows.join('\n')
 }
@@ -143,7 +146,7 @@ export const archiveTodos = (archive: string, items: readonly TodoItem[], day: s
   const heading = `## ${day}`
   const body = archive.length === 0 || archive.endsWith('\n') ? archive : `${archive}\n`
   const headings = body.split('\n').filter(row => row.startsWith('## '))
-  if (headings[headings.length - 1] === heading) return `${body}${rows}`
+  if (headings[headings.length - 1]?.trimEnd() === heading) return `${body}${rows}`
 
   return `${body}${body.length === 0 ? '' : '\n'}${heading}\n\n${rows}`
 }

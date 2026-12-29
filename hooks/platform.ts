@@ -10,6 +10,9 @@ export type TerminalAction = {
   needsConfirm?: true
 }
 
+/** A program with the variables it gets on top of the environment. */
+export type HostCommand = { argv: string[]; env?: Record<string, string> }
+
 export const CHEAT_SHEET = 'https://www.michaelblaess.de/helfer/windows-terminal.html'
 
 /** Detects operating system and terminal from environment variables and the output of `uname -s`. */
@@ -48,9 +51,15 @@ export const openDefaultArgv = (host: HostInfo, path: string): string[] => {
   return host.os === 'mac' ? ['open', path] : ['xdg-open', path]
 }
 
+// Windows Terminal starts a new command at every semicolon, even inside an argument. Without the
+// backslash a file or folder name could therefore start a program.
+const forWt = (value: string): string => value.replaceAll(';', '\\;')
+
 /** Command that opens the file in the editor in a new split, or undefined without a splittable terminal. */
 export const openEditorArgv = (host: HostInfo, editor: string, path: string, cwd: string): string[] | undefined => {
-  if (host.terminal === 'wt') return ['wt.exe', '-w', '0', 'split-pane', '-V', '-d', cwd, editor, path]
+  if (host.terminal === 'wt') {
+    return ['wt.exe', '-w', '0', 'split-pane', '-V', '-d', forWt(cwd), forWt(editor), forWt(path)]
+  }
   if (host.terminal === 'tmux') return ['tmux', 'split-window', '-h', '-c', cwd, editor, path]
   if (host.terminal === 'kitty') return [...KITTY_LAUNCH, '--location=vsplit', '--cwd', cwd, editor, path]
 
@@ -73,13 +82,14 @@ const KITTY_SPLIT_LEFT = 'kitty @ launch --location=vsplit --cwd "$1" && kitty @
 export const terminalActions = (host: HostInfo, cwd: string): TerminalAction[] => {
   if (host.terminal === 'wt') {
     const split = ['wt.exe', '-w', '0', 'split-pane']
+    const dir = forWt(cwd)
 
     return [
       // A split to the left is missing on the command line: split right and swap the two panes
-      { key: 'split-left', argv: [...split, '-V', '-d', cwd, ';', 'swap-pane', 'left'] },
-      { key: 'split-right', argv: [...split, '-V', '-d', cwd] },
-      { key: 'split-down', argv: [...split, '-H', '-d', cwd] },
-      { key: 'new-tab', argv: ['wt.exe', '-w', '0', 'new-tab', '-d', cwd] },
+      { key: 'split-left', argv: [...split, '-V', '-d', dir, ';', 'swap-pane', 'left'] },
+      { key: 'split-right', argv: [...split, '-V', '-d', dir] },
+      { key: 'split-down', argv: [...split, '-H', '-d', dir] },
+      { key: 'new-tab', argv: ['wt.exe', '-w', '0', 'new-tab', '-d', dir] },
       { key: 'close-last', argv: ['powershell.exe', '-NoProfile', '-Command', WT_CLOSE_LAST], needsConfirm: true },
     ]
   }
@@ -164,26 +174,31 @@ export const CLAUDE_SHEET = 'https://www.michaelblaess.de/helfer/claude-code.htm
 // The text travels as an argument and never as part of the script, so nothing in it is run
 const POSIX_COPY = 'if command -v wl-copy >/dev/null 2>&1; then wl-copy; else xclip -selection clipboard; fi'
 
-const quoted = (text: string): string => `'${text.replace(/'/g, "''")}'`
+// PowerShell ends a string at typographic quotes as well, so quoting a text is not safe. The value
+// travels in a variable instead, the script itself is fixed text.
+const COPY_VARIABLE = 'TURBO_MOD_COPY'
 
-const powershell = (script: string): string[] => ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script]
+const powershell = (script: string, value: string): HostCommand => ({
+  argv: ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+  env: { [COPY_VARIABLE]: value },
+})
 
 /** Command that puts a text on the clipboard. */
-export const copyTextArgv = (host: HostInfo, text: string): string[] => {
-  if (host.os === 'windows') return powershell(`Set-Clipboard -Value ${quoted(text)}`)
-  if (host.os === 'mac') return ['sh', '-c', 'printf %s "$1" | pbcopy', 'sh', text]
+export const copyTextArgv = (host: HostInfo, text: string): HostCommand => {
+  if (host.os === 'windows') return powershell(`Set-Clipboard -Value $env:${COPY_VARIABLE}`, text)
+  if (host.os === 'mac') return { argv: ['sh', '-c', 'printf %s "$1" | pbcopy', 'sh', text] }
 
-  return ['sh', '-c', `printf %s "$1" | { ${POSIX_COPY}; }`, 'sh', text]
+  return { argv: ['sh', '-c', `printf %s "$1" | { ${POSIX_COPY}; }`, 'sh', text] }
 }
 
 /** Command that puts the content of a text file on the clipboard. */
-export const copyFileArgv = (host: HostInfo, path: string): string[] => {
+export const copyFileArgv = (host: HostInfo, path: string): HostCommand => {
   if (host.os === 'windows') {
-    return powershell(`Get-Content -Raw -Encoding UTF8 -LiteralPath ${quoted(path)} | Set-Clipboard`)
+    return powershell(`Get-Content -Raw -Encoding UTF8 -LiteralPath $env:${COPY_VARIABLE} | Set-Clipboard`, path)
   }
-  if (host.os === 'mac') return ['sh', '-c', 'pbcopy < "$1"', 'sh', path]
+  if (host.os === 'mac') return { argv: ['sh', '-c', 'pbcopy < "$1"', 'sh', path] }
 
-  return ['sh', '-c', `{ ${POSIX_COPY}; } < "$1"`, 'sh', path]
+  return { argv: ['sh', '-c', `{ ${POSIX_COPY}; } < "$1"`, 'sh', path] }
 }
 
 /** Splits a command line into program and arguments. Double quotes keep blanks together. */

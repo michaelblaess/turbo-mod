@@ -31,7 +31,10 @@ export type Texts = {
   fetching: string
   syncAll: string
   syncing: string
-  synced: (pulled: number, skipped: number, failed: number) => string
+  synced: (pulled: number, skipped: number, failed: number, unreached: number) => string
+  /** Repos whose server gave no answer to a fetch. */
+  unreached: (count: number) => string
+  reposBusy: string
   pull: string
   pulled: (name: string) => string
   rootRemoved: (root: string) => string
@@ -169,13 +172,16 @@ const DE: Texts = {
   addFolder: 'Ordner hinzufügen',
   fetchAll: 'alle fetchen',
   fetching: 'fetcht ...',
+  unreached: count => `git fetch fehlgeschlagen bei ${count} ${count === 1 ? 'Repo' : 'Repos'}.`,
+  reposBusy: 'Die Repos werden gerade gelesen, bitte gleich noch einmal.',
   syncAll: 'alle syncen',
   syncing: 'synct ...',
-  synced: (pulled, skipped, failed) =>
+  synced: (pulled, skipped, failed, unreached) =>
     [
       `${pulled} nachgezogen`,
       skipped > 0 ? `${skipped} übersprungen (eigene Änderungen oder Commits)` : '',
       failed > 0 ? `${failed} fehlgeschlagen, [pull] am Repo nennt den Grund` : '',
+      unreached > 0 ? `${unreached} nicht gefetcht` : '',
     ]
       .filter(part => part.length > 0)
       .join(', ')
@@ -268,6 +274,7 @@ const DE: Texts = {
   notes: {
     unreadable: 'Der Ordner ist nicht lesbar.',
     empty: 'Keine Git-Repos in diesem Ordner.',
+    capped: 'Es sind zu viele Ordner, nicht alle Repos sind gelesen.',
   },
   pickTitle: 'Ordner mit den Git-Repos',
   colors: 'Theme',
@@ -340,13 +347,16 @@ const EN: Texts = {
   addFolder: 'add folder',
   fetchAll: 'fetch all',
   fetching: 'fetching ...',
+  unreached: count => `git fetch failed for ${count} ${count === 1 ? 'repo' : 'repos'}.`,
+  reposBusy: 'The repos are being read right now, please try again in a moment.',
   syncAll: 'sync all',
   syncing: 'syncing ...',
-  synced: (pulled, skipped, failed) =>
+  synced: (pulled, skipped, failed, unreached) =>
     [
       `${pulled} pulled`,
       skipped > 0 ? `${skipped} skipped (own changes or commits)` : '',
       failed > 0 ? `${failed} failed, [pull] at the repo names the reason` : '',
+      unreached > 0 ? `${unreached} not fetched` : '',
     ]
       .filter(part => part.length > 0)
       .join(', ')
@@ -434,6 +444,7 @@ const EN: Texts = {
   notes: {
     unreadable: 'The folder cannot be read.',
     empty: 'No git repos in this folder.',
+    capped: 'There are too many folders, not every repo is read.',
   },
   pickTitle: 'Folder with the git repos',
   colors: 'Theme',

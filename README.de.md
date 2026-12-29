@@ -201,7 +201,8 @@ Ist jira-timesheet installiert und eingerichtet, schaltest Du das Widget so ein:
 ```
 
 Liegt `jira-timesheet` nicht im PATH, gib den vollen Pfad an. Ein Pfad mit Leerzeichen steht in
-doppelten Anführungszeichen. `/turbo feed aus` schaltet das Widget wieder ab.
+doppelten Anführungszeichen. `/turbo feed aus` schaltet das Widget wieder ab, auch wenn die Option
+`ticketFeed` gesetzt ist.
 
 Der Mod startet den Befehl beim Aufklappen des Widgets, bei `[neu lesen]` und alle zehn Minuten,
 solange es offen ist, und listet, was zurückkommt: die Ticketnummer als Link, dahinter der
@@ -387,8 +388,9 @@ er nicht, und an einen Server von mir geht nichts.
   nur, was in der Einstellung steht.
 
 Die PowerShell-Skripte zum Schließen eines Panes, für die Zwischenablage und den Ordnerdialog
-stehen als fester Text in `hooks/platform.ts`. Heruntergeladen wird nichts, und keines davon
-startet ein weiteres Skript.
+stehen als fester Text in `hooks/platform.ts`. Kopierte Texte und Dateipfade bekommt das Skript
+für die Zwischenablage in einer Umgebungsvariable, nie als Teil des Skripts. Heruntergeladen wird
+nichts, und keines davon startet ein weiteres Skript.
 
 **Was er liest**
 

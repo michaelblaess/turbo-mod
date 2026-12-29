@@ -22,6 +22,7 @@ import {
   historyPathIn,
   parseCommandFile,
   sortCommands,
+  withPick,
 } from './commands'
 import { demoState } from './demo'
 import type { EffectName } from './effects'
@@ -49,6 +50,7 @@ import {
   CHANGES_ARGV,
   diffArgv,
   FETCH_ARGV,
+  GIT_ENV,
   isClean,
   PULL_ARGV,
   parseChanges,
@@ -68,6 +70,7 @@ import {
   copyFileArgv,
   copyTextArgv,
   detectHost,
+  type HostCommand,
   isPath,
   joinPath,
   openDefaultArgv,
@@ -100,7 +103,7 @@ import {
 } from './todo'
 
 // Must match the version in .claude-plugin/plugin.json
-const VERSION = '0.17.1'
+const VERSION = '0.17.2'
 
 const PANE = 'turbo-mod'
 const PANE_TITLE = 'Turbo-MOD'
@@ -115,7 +118,9 @@ const REPO_URL = 'https://github.com/michaelblaess/turbo-mod'
 const SHARE = 0.2
 const MIN_COLUMNS = 30
 const MAX_FILES = 200
-const MAX_REPOS = 80
+// Per root folder: repos that are read, and folders that are looked at to find them
+const MAX_REPOS = 200
+const MAX_FOLDERS = 1000
 // Tools that write a file and carry its path in the call
 const WRITERS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']
 // A shell changes files without naming them in the call, git tells afterwards which ones
@@ -244,6 +249,38 @@ let beforeDemo:
       collapsed: Record<string, boolean>
     }
   | undefined
+
+/**
+ * Changes the repos, feed or files from work that may still run when the sample data comes up. Its
+ * result then goes to what is kept for later and never into the sample.
+ */
+const putRepos = async ($: EngineInterface, change: (now: ReposState) => ReposState): Promise<void> => {
+  if (isDemo && beforeDemo !== undefined) beforeDemo.repos = change(beforeDemo.repos)
+  else await update($, repos, change)
+}
+const putFeed = async ($: EngineInterface, change: (now: FeedState) => FeedState): Promise<void> => {
+  if (isDemo && beforeDemo !== undefined) beforeDemo.feed = change(beforeDemo.feed)
+  else await update($, feed, change)
+}
+const putFiles = async ($: EngineInterface, change: (now: FileEntry[]) => FileEntry[]): Promise<void> => {
+  if (isDemo && beforeDemo !== undefined) beforeDemo.files = change(beforeDemo.files)
+  else await update($, files, change)
+}
+
+/** One write after the other: each reads its file first, so two at once would lose the first. */
+const queued = () => {
+  let last: Promise<unknown> = Promise.resolve()
+
+  return <T,>(work: () => Promise<T>): Promise<T> => {
+    const result = last.then(work)
+    last = result.catch(() => undefined)
+
+    return result
+  }
+}
+const inTodoQueue = queued()
+const inPickQueue = queued()
+
 // The language from the options, it applies until the start has read the remembered choice
 let optionLanguage: Lang = 'en'
 
@@ -307,12 +344,12 @@ const refreshFeed = async ($: EngineInterface): Promise<void> => {
   if (argv.length === 0 || before.isBusy) return
   if (!(await isAccepted($))) return
 
-  await update($, feed, now => ({ ...now, isBusy: true }))
+  await putFeed($, now => ({ ...now, isBusy: true }))
   const result = await $.process.run(argv, { timeoutMs: FEED_TIMEOUT_MS }).catch(() => undefined)
   const checkedAt = await $.clock.now()
   // A feed may end with an error code and still say why in its JSON
   const parsed = result === undefined ? { list: [], since: '', note: 'no-start' } : parseFeed(result.stdout)
-  await update($, feed, now => ({ ...now, ...parsed, checkedAt, isBusy: false }))
+  await putFeed($, now => ({ ...now, ...parsed, checkedAt, isBusy: false }))
 }
 
 /** Sets the feed command for this machine. An empty command switches the widget off. */
@@ -347,15 +384,15 @@ const toggleDemo = async ($: EngineInterface): Promise<boolean> => {
     return false
   }
 
+  const sample = demoState(await $.clock.now())
   beforeDemo = {
-    files: await read($, files),
-    repos: await read($, repos),
-    feed: (await read($, feed)) ?? NO_FEED,
     usage: (await read($, usage)) ?? NO_USAGE,
     todo: (await read($, todo)) ?? NO_TODO,
     collapsed: await read($, collapsed),
+    files: await read($, files),
+    feed: (await read($, feed)) ?? NO_FEED,
+    repos: await read($, repos),
   }
-  const sample = demoState(await $.clock.now())
   isDemo = true
   await update($, files, () => sample.files)
   await update($, repos, () => sample.repos)
@@ -432,6 +469,8 @@ const readTodos = async ($: EngineInterface): Promise<void> => {
 
   const content = await loadTodoFile($, state.path)
   const checkedAt = await $.clock.now()
+  if (isDemo) return
+
   await update($, todo, now => ({
     ...now,
     list: content === undefined ? [] : parseTodos(content),
@@ -441,7 +480,11 @@ const readTodos = async ($: EngineInterface): Promise<void> => {
 }
 
 /** Reads the file, applies the change and writes it back. The file is read anew every time. */
-const writeTodos = async ($: EngineInterface, change: (content: string) => string): Promise<boolean> => {
+const writeTodos = ($: EngineInterface, change: (content: string) => string): Promise<boolean> =>
+  inTodoQueue(() => writeTodosNow($, change))
+
+/** The writing itself, only for work that already stands in the queue. */
+const writeTodosNow = async ($: EngineInterface, change: (content: string) => string): Promise<boolean> => {
   if (isDemo) return false
 
   const state = (await read($, todo)) ?? NO_TODO
@@ -575,8 +618,13 @@ const clearSession = async ($: EngineInterface): Promise<void> => {
 }
 
 /** Starts a program on the machine and shows a toast if that fails. True if it ran without complaint. */
-const run = async ($: EngineInterface, argv: readonly string[], what: string): Promise<boolean> => {
-  const result = await $.process.run(argv, { timeoutMs: RUN_TIMEOUT_MS }).catch(() => undefined)
+const run = async (
+  $: EngineInterface,
+  argv: readonly string[],
+  what: string,
+  env: Record<string, string> = {},
+): Promise<boolean> => {
+  const result = await $.process.run(argv, { env, timeoutMs: RUN_TIMEOUT_MS }).catch(() => undefined)
   if (result === undefined) {
     $.ui.toast(textsFor(await languageNow($)).runFailed(what, argv[0] ?? ''))
 
@@ -593,6 +641,10 @@ const run = async ($: EngineInterface, argv: readonly string[], what: string): P
 
   return true
 }
+
+/** Runs a command that brings its own variables, as the clipboard does. */
+const runHost = ($: EngineInterface, command: HostCommand, what: string): Promise<boolean> =>
+  run($, command.argv, what, command.env)
 
 /** The list as it is in the file right now, `undefined` if there is none to work with. */
 const todosNow = async ($: EngineInterface): Promise<{ path: string; items: TodoItem[] } | undefined> => {
@@ -615,7 +667,9 @@ const todosNow = async ($: EngineInterface): Promise<{ path: string; items: Todo
  * Moves the ticked off tasks into the archive next to the list. The list loses them only once the
  * archive is written, so a failed write loses nothing.
  */
-const archiveDoneTodos = async ($: EngineInterface): Promise<boolean> => {
+const archiveDoneTodos = ($: EngineInterface): Promise<boolean> => inTodoQueue(() => archiveDoneTodosNow($))
+
+const archiveDoneTodosNow = async ($: EngineInterface): Promise<boolean> => {
   const now = await todosNow($)
   const done = now?.items.filter(one => one.isDone) ?? []
   if (now === undefined || done.length === 0) return false
@@ -635,7 +689,7 @@ const archiveDoneTodos = async ($: EngineInterface): Promise<boolean> => {
     return false
   }
 
-  return writeTodos($, content =>
+  return writeTodosNow($, content =>
     clearDoneTodos(
       content,
       done.map(one => one.text),
@@ -654,7 +708,7 @@ const copyTodos = async ($: EngineInterface): Promise<string> => {
 
   const hostInfo = await read($, host)
 
-  return (await run($, copyTextArgv(hostInfo, todosAsText(now.items)), t.todoCopy)) ? t.todoCopied(open) : ''
+  return (await runHost($, copyTextArgv(hostInfo, todosAsText(now.items)), t.todoCopy)) ? t.todoCopied(open) : ''
 }
 
 /** Writes the whole list as JSON next to its file and returns the message for it. */
@@ -699,7 +753,9 @@ const rootsOf = (state: ReposState): string[] => {
 
 /** Reads the state of one repo from `git status`. */
 const readRepo = async ($: EngineInterface, root: string, dir: string, name: string): Promise<RepoEntry> => {
-  const status = await $.process.run(STATUS_ARGV, { cwd: dir, timeoutMs: RUN_TIMEOUT_MS }).catch(() => undefined)
+  const status = await $.process
+    .run(STATUS_ARGV, { cwd: dir, env: GIT_ENV, timeoutMs: RUN_TIMEOUT_MS })
+    .catch(() => undefined)
 
   return status === undefined || status.exitCode !== 0
     ? { root, dir, name, branch: '?', ahead: 0, behind: 0, changed: 0, untracked: 0, isRead: false }
@@ -708,20 +764,24 @@ const readRepo = async ($: EngineInterface, root: string, dir: string, name: str
 
 /**
  * Reads the state of all git repos under the root folders. Contacts no server, unless `isFetching`
- * asks for a `git fetch` in every repo first.
+ * asks for a `git fetch` in every repo first. Returns how many fetches failed, `undefined` if the
+ * run did not take place.
  */
-const refreshRepos = async ($: EngineInterface, isFetching = false): Promise<void> => {
-  if (isDemo) return
+const refreshRepos = async ($: EngineInterface, isFetching = false): Promise<number | undefined> => {
+  if (isDemo) return undefined
 
   const before = await read($, repos)
   const roots = rootsOf(before)
-  if (roots.length === 0 || before.isBusy) return
+  // A pull reads its repo itself, a run next to it would bring back the state from before
+  if (roots.length === 0 || before.isBusy || (before.pulling ?? '').length > 0) return undefined
   // Reading the local state is plain display, only the fetch talks to a server
-  if (isFetching && !(await isAccepted($))) return
+  if (isFetching && !(await isAccepted($))) return undefined
 
-  await update($, repos, now => ({ ...now, isBusy: true, isFetching, note: '' }))
+  await putRepos($, now => ({ ...now, isBusy: true, isFetching, note: '' }))
   const list: RepoEntry[] = []
   let unreadable = 0
+  let unreached = 0
+  let isCapped = false
   for (const root of roots) {
     const entries = await $.fs.list(root).catch(() => undefined)
     if (entries === undefined) {
@@ -729,27 +789,47 @@ const refreshRepos = async ($: EngineInterface, isFetching = false): Promise<voi
       continue
     }
 
-    for (const entry of entries.filter(one => one.kind === 'dir').slice(0, MAX_REPOS)) {
+    const folders = entries.filter(one => one.kind === 'dir')
+    if (folders.length > MAX_FOLDERS) isCapped = true
+    let found = 0
+    for (const entry of folders.slice(0, MAX_FOLDERS)) {
       const dir = joinPath(root, entry.name)
       // .git is a file in a worktree, otherwise a folder
       const marker = await $.fs.stat(joinPath(dir, '.git')).catch(() => undefined)
       if (marker === undefined || marker.kind === 'other') continue
 
-      // A failed fetch (no remote, no network) leaves the counters as they were
-      if (isFetching) await $.process.run(FETCH_ARGV, { cwd: dir, timeoutMs: NET_TIMEOUT_MS }).catch(() => undefined)
+      if (found >= MAX_REPOS) {
+        isCapped = true
+        break
+      }
+      found += 1
+
+      // A failed fetch leaves the counters as they were. Without a remote git has nothing to do and succeeds.
+      if (isFetching) {
+        const fetched = await $.process.run(FETCH_ARGV, { cwd: dir, timeoutMs: NET_TIMEOUT_MS }).catch(() => undefined)
+        if (fetched?.exitCode !== 0) unreached += 1
+      }
       list.push(await readRepo($, root, dir, entry.name))
     }
   }
 
   const checkedAt = await $.clock.now()
-  await update($, repos, now => ({
+  await putRepos($, now => ({
     ...now,
     isBusy: false,
     isFetching: false,
     list: sortRepos(list),
     checkedAt,
-    note: unreadable === roots.length ? 'unreadable' : list.length === 0 ? 'empty' : '',
+    note: unreadable === roots.length ? 'unreadable' : list.length === 0 ? 'empty' : isCapped ? 'capped' : '',
   }))
+
+  return unreached
+}
+
+/** Fetches every repo and says in a toast if some servers gave no answer. */
+const fetchAllRepos = async ($: EngineInterface): Promise<void> => {
+  const unreached = (await refreshRepos($, true)) ?? 0
+  if (unreached > 0) $.ui.toast(textsFor(await languageNow($)).unreached(unreached))
 }
 
 /** Fetches one repo and pulls it fast-forward only, then reads its state again. */
@@ -760,7 +840,7 @@ const pullRepo = async ($: EngineInterface, repo: RepoEntry): Promise<void> => {
   if (before.isBusy || (before.pulling ?? '').length > 0) return
   if (!(await isAccepted($))) return
 
-  await update($, repos, now => ({ ...now, pulling: repo.dir }))
+  await putRepos($, now => ({ ...now, pulling: repo.dir }))
   const t = textsFor(await languageNow($))
   const result = await $.process.run(PULL_ARGV, { cwd: repo.dir, timeoutMs: NET_TIMEOUT_MS }).catch(() => undefined)
   if (result === undefined) {
@@ -773,7 +853,7 @@ const pullRepo = async ($: EngineInterface, repo: RepoEntry): Promise<void> => {
   }
 
   const after = await readRepo($, repo.root, repo.dir, repo.name)
-  await update($, repos, now => ({
+  await putRepos($, now => ({
     ...now,
     pulling: '',
     list: sortRepos(now.list.map(one => (one.dir === repo.dir ? after : one))),
@@ -788,35 +868,48 @@ const syncAllRepos = async ($: EngineInterface): Promise<void> => {
   if (isDemo) return
   if (!(await isAccepted($))) return
 
-  await refreshRepos($, true)
-  const before = await read($, repos)
-  if (before.isBusy || (before.pulling ?? '').length > 0) return
-
   const t = textsFor(await languageNow($))
+  const unreached = await refreshRepos($, true)
+  // The sample data may have come up during the run, its repos are not real
+  if (isDemo) return
+
+  const before = await read($, repos)
+  if (unreached === undefined || before.isBusy || (before.pulling ?? '').length > 0) {
+    $.ui.toast(t.reposBusy)
+
+    return
+  }
+
   const { pull, skipped } = syncCandidates(before.list)
   isSyncingAll = true
   let pulled = 0
   let failed = 0
   for (const repo of pull) {
-    await update($, repos, now => ({ ...now, pulling: repo.dir }))
+    await putRepos($, now => ({ ...now, pulling: repo.dir }))
     const result = await $.process.run(PULL_ARGV, { cwd: repo.dir, timeoutMs: NET_TIMEOUT_MS }).catch(() => undefined)
     if (result?.exitCode === 0) pulled += 1
     else failed += 1
 
     const after = await readRepo($, repo.root, repo.dir, repo.name)
-    await update($, repos, now => ({
+    await putRepos($, now => ({
       ...now,
       list: sortRepos(now.list.map(one => (one.dir === repo.dir ? after : one))),
     }))
   }
 
   isSyncingAll = false
-  await update($, repos, now => ({ ...now, pulling: '' }))
-  $.ui.toast(t.synced(pulled, skipped.length, failed))
+  await putRepos($, now => ({ ...now, pulling: '' }))
+  $.ui.toast(t.synced(pulled, skipped.length, failed, unreached))
 }
 
-/** Sets the repo folders for this machine, expands the widget and reads. */
+/** Sets the repo folders for this machine, expands the widget and reads. The sample folder is never kept. */
 const setReposRoots = async ($: EngineInterface, roots: string[]): Promise<void> => {
+  if (isDemo) {
+    $.ui.toast(textsFor(await languageNow($)).demoOn)
+
+    return
+  }
+
   await update($, repos, now => ({ ...now, roots, list: [], checkedAt: 0, note: '' }))
   await $.store.set('reposRoots', roots)
   await update($, collapsed, now => ({ ...now, repos: false }))
@@ -902,10 +995,6 @@ const startTitleLoop = ($: EngineInterface): void => {
   })
 }
 
-/**
- * Brings the session state back from the store, the options and the environment. Runs again
- * whenever the host has dropped the state, which a /clear does without loading the mod anew.
- */
 /** Reads the ticked commands from their file. A missing or unreadable file keeps what is known. */
 const readPicks = async ($: EngineInterface): Promise<void> => {
   const state = await read($, pick)
@@ -917,19 +1006,28 @@ const readPicks = async ($: EngineInterface): Promise<void> => {
   await update($, pick, now => ({ ...now, picked: parseCommandFile(content) }))
 }
 
-/** Ticks or unticks a command and writes the choice to its file. A failed write shows a toast. */
-const togglePick = async ($: EngineInterface, name: string): Promise<void> => {
-  const state = await update($, pick, now => ({
-    ...now,
-    picked: now.picked.includes(name) ? now.picked.filter(one => one !== name) : [...now.picked, name],
-  }))
-  if (state.path.length === 0) return
+/**
+ * Ticks or unticks a command and writes the choice to its file. The file is read anew, another
+ * session may have changed it. A file that cannot be read stays as it is, like a failed write this
+ * shows a toast.
+ */
+const togglePick = ($: EngineInterface, name: string): Promise<void> => inPickQueue(() => togglePickNow($, name))
+
+const togglePickNow = async ($: EngineInterface, name: string): Promise<void> => {
+  const before = await read($, pick)
+  const isPicked = !before.picked.includes(name)
+  const content = before.path.length === 0 ? undefined : await loadTodoFile($, before.path)
+  const picked = withPick(content === undefined ? before.picked : parseCommandFile(content), name, isPicked)
+  await update($, pick, now => ({ ...now, picked }))
+  if (before.path.length === 0) return
 
   const t = textsFor(await languageNow($))
-  const isWritten = await $.fs
-    .write(state.path, formatCommandFile(state.picked, t.commandsFileHeading))
-    .then(() => true)
-    .catch(() => false)
+  const isWritten =
+    content !== undefined &&
+    (await $.fs
+      .write(before.path, formatCommandFile(picked, t.commandsFileHeading))
+      .then(() => true)
+      .catch(() => false))
   if (!isWritten) $.ui.toast(t.commandsUnwritable)
 }
 
@@ -973,7 +1071,14 @@ const runQuickCommand = async ($: EngineInterface, name: string): Promise<void> 
   if (result === undefined) $.ui.toast(textsFor(await languageNow($)).hostFailed(`/${name}`))
 }
 
+/**
+ * Brings the session state back from the store, the options and the environment. Runs again
+ * whenever the host has dropped the state, which a /clear does without loading the mod anew.
+ */
 const restore = async ($: EngineInterface, options: PluginOptions): Promise<void> => {
+  // A /clear drops the sample data together with the rest of the state
+  isDemo = false
+  beforeDemo = undefined
   // Each step may fail on its own, the rest of the start still runs
   const stored = async (key: string): Promise<string> => textOf(await $.store.get(key).catch(() => undefined))
   const language = findLanguage(await stored('lang')) ?? optionLanguage
@@ -1022,7 +1127,9 @@ const restore = async ($: EngineInterface, options: PluginOptions): Promise<void
   await update($, repos, now => ({ ...now, roots, isBusy: false, isFetching: false, pulling: '' }))
   const tickets = (await stored('ticketUrl')) || textOf(options.ticketUrl)
   await update($, ticketUrl, () => tickets)
-  const feedCommand = (await stored('feedCommand')) || textOf(options.ticketFeed)
+  // An empty command in the store is a choice too: /turbo feed off, even with a feed in the options
+  const keptFeed = await $.store.get('feedCommand').catch(() => undefined)
+  const feedCommand = typeof keptFeed === 'string' ? keptFeed.trim() : textOf(options.ticketFeed)
   await update($, feed, now => ({ ...NO_FEED, ...now, command: feedCommand, isBusy: false }))
   const home =
     textOf(await $.env.get('USERPROFILE').catch(() => undefined)) ||
@@ -1105,7 +1212,7 @@ const noteShellChanges = async (
 ): Promise<void> => {
   if (before === undefined) return
 
-  const options = { cwd: before.top, timeoutMs: RUN_TIMEOUT_MS }
+  const options = { cwd: before.top, env: GIT_ENV, timeoutMs: RUN_TIMEOUT_MS }
   const status = await $.process.run(CHANGES_ARGV, options).catch(() => undefined)
   if (status === undefined || status.exitCode !== 0) return
 
@@ -1136,7 +1243,7 @@ const noteShellChanges = async (
   const gone = found.filter(each => each.one.isGone && each.stat?.kind !== 'file')
   if (written.length + gone.length === 0 || written.length + gone.length > MAX_SHELL_FILES) return
 
-  await update($, files, list => {
+  await putFiles($, list => {
     let next = list
     const nextNo = (): number => next.reduce((highest, each) => Math.max(highest, each.no), 0) + 1
 
@@ -1323,6 +1430,8 @@ export const register: Register = (on, options) => {
         return { text: now.length > 0 ? t.feedSet(now) : t.feedNone }
       }
 
+      if (isDemo) return { text: t.demoOn }
+
       if (argument === 'aus' || argument === 'off') {
         await setFeed($, '')
 
@@ -1355,6 +1464,7 @@ export const register: Register = (on, options) => {
       if (file !== null) {
         const path = (file[2] ?? '').trim()
         if (path.length === 0) return { text: t.todoFile(state.path) }
+        if (isDemo) return { text: t.demoOn }
 
         return { text: (await setTodoPath($, path)) ? t.todoFileSet(path) : t.todoInRepo(path) }
       }
@@ -1381,6 +1491,9 @@ export const register: Register = (on, options) => {
     }
 
     if (verb === 'repos') {
+      // The sample folder is not real, nothing of it may be kept
+      if (isDemo) return { text: t.demoOn }
+
       const roots = rootsOf(await read($, repos))
       const removal = /^(remove|entfernen)\s+(.+)$/i.exec(argument)
       if (removal !== null) {
@@ -1448,10 +1561,11 @@ export const register: Register = (on, options) => {
     const after = await $.fs.stat(path).catch(() => undefined)
     if (after === undefined || after.kind !== 'file') return ran
 
-    await update($, files, list => {
-      const known = list.find(one => one.path === path)
+    await putFiles($, list => {
+      const key = pathKey(path)
+      const known = list.find(one => pathKey(one.path) === key)
       const entry: FileEntry = {
-        path,
+        path: known?.path ?? path,
         size: after.size,
         mtimeMs: after.mtimeMs,
         isNew: known !== undefined ? known.isNew : before === undefined || before.kind !== 'file',
@@ -1459,7 +1573,7 @@ export const register: Register = (on, options) => {
         no: known?.no ?? list.reduce((highest, one) => Math.max(highest, one.no), 0) + 1,
       }
 
-      return [entry, ...list.filter(one => one.path !== path)].slice(0, MAX_FILES)
+      return [entry, ...list.filter(one => pathKey(one.path) !== key)].slice(0, MAX_FILES)
     })
     // The written file is on top, so the list goes back to the first page
     await update($, filePage, () => 0)
@@ -1666,7 +1780,6 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    // A bar as /usage draws it: the used share in color, the rest dimmed, the figure behind it
     // Separates two widgets. It takes the row the empty line had, so the pane grows no taller.
     const rule = (
       <Text dimColor wrap="truncate-end" {...ink}>
@@ -1693,6 +1806,7 @@ export const register: Register = (on, options) => {
       )
     }
 
+    // A bar as /usage draws it: the used share in color, the rest dimmed, the figure behind it
     const meter = (label: string, percent: number, footer: string) => {
       // The figure has a fixed width so that all bars end in the same column
       const suffix = `${String(Math.round(percent)).padStart(4)} %`
@@ -1835,7 +1949,8 @@ export const register: Register = (on, options) => {
                     `copy-path:${file.path}`,
                     t.copyPath,
                     async () => {
-                      if (await run($, copyTextArgv(hostInfo, file.path), t.copyPath)) $.ui.toast(t.copied(t.copyPath))
+                      if (await runHost($, copyTextArgv(hostInfo, file.path), t.copyPath))
+                        $.ui.toast(t.copied(t.copyPath))
                     },
                     true,
                   )}
@@ -1844,7 +1959,8 @@ export const register: Register = (on, options) => {
                       `copy-content:${file.path}`,
                       t.copyContent,
                       async () => {
-                        if (await run($, copyFileArgv(hostInfo, file.path), t.copyContent)) $.ui.toast(t.copied(name))
+                        if (await runHost($, copyFileArgv(hostInfo, file.path), t.copyContent))
+                          $.ui.toast(t.copied(name))
                       },
                       true,
                     )}
@@ -2005,7 +2121,7 @@ export const register: Register = (on, options) => {
               {press(
                 'repos:fetch',
                 repoState.isFetching ? working(t.fetching) : t.fetchAll,
-                () => refreshRepos($, true),
+                () => fetchAllRepos($),
                 true,
               )}
               {/* Pulling changes the working trees of many repos at once, so it needs a second press */}

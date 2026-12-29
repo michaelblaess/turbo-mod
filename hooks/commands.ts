@@ -77,6 +77,10 @@ export const parseCommandFile = (content: string): string[] => {
   return names
 }
 
+/** The names with one ticked or unticked, a new one goes to the end. */
+export const withPick = (names: readonly string[], name: string, isPicked: boolean): string[] =>
+  isPicked ? [...names.filter(one => one !== name), name] : names.filter(one => one !== name)
+
 /** The file of ticked commands: a heading and one list item per command. */
 export const formatCommandFile = (names: readonly string[], heading: string): string =>
   `# ${heading}\n\n${names.map(name => `- /${name}\n`).join('')}`

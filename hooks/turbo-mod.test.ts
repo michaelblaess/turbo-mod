@@ -743,12 +743,17 @@ test('tokens, reset time, dollars and ticket keys are formatted', () => {
 
 test('the clipboard commands carry path and text as data, never as script', () => {
   const windows = { os: 'windows', terminal: 'wt' } as const
-  expect(copyTextArgv(windows, "C:\\it's\\a.md")[4]).toEqual("Set-Clipboard -Value 'C:\\it''s\\a.md'")
-  expect(copyFileArgv(windows, 'C:\\a.md')[4]).toMatch(
-    /Get-Content -Raw -Encoding UTF8 -LiteralPath 'C:\\a\.md' \| Set-Clipboard/,
+  // The text never becomes part of the script: PowerShell ends a string at ’ just as at '
+  const nasty = 'x’; Write-Output RUN; ’y'
+  for (const command of [copyTextArgv(windows, nasty), copyFileArgv(windows, nasty)]) {
+    expect(command.argv.join(' ')).not.toMatch(/RUN/)
+    expect(Object.values(command.env ?? {})).toEqual([nasty])
+  }
+  expect(copyFileArgv(windows, 'C:\\a.md').argv[4]).toMatch(
+    /^Get-Content -Raw -Encoding UTF8 -LiteralPath \$env:\w+ \| Set-Clipboard$/,
   )
-  expect(copyTextArgv({ os: 'mac', terminal: 'none' }, '/a b.md').slice(-2)).toEqual(['sh', '/a b.md'])
-  expect(copyFileArgv({ os: 'linux', terminal: 'none' }, '/a; rm x').slice(-2)).toEqual(['sh', '/a; rm x'])
+  expect(copyTextArgv({ os: 'mac', terminal: 'none' }, '/a b.md').argv.slice(-2)).toEqual(['sh', '/a b.md'])
+  expect(copyFileArgv({ os: 'linux', terminal: 'none' }, '/a; rm x').argv.slice(-2)).toEqual(['sh', '/a; rm x'])
 })
 
 test('the session widget shows context, limits and cost, a ticket key in a branch becomes a link', async ($, on) => {
@@ -991,9 +996,9 @@ test('a shell call that commits lists its files, a deleted file stays struck thr
     const stdout =
       e.argv[1] === 'rev-parse'
         ? `C:/repo\n${head}\n`
-        : e.argv[1] === 'status'
+        : e.argv.includes('status')
           ? `# branch.oid ${head}\n1 .M N... 100644 100644 100644 abc abc alt/lange da.md\n? neu/skript.md\n`
-          : e.argv[1] === 'diff'
+          : e.argv.includes('diff')
             ? 'M\tblog/beitrag.md\nD\tentwurf/weg.md\n'
             : ''
 
@@ -1023,7 +1028,7 @@ test('a shell call that commits lists its files, a deleted file stays struck thr
   await $.tool.call({ tool: 'Bash', command: 'python patch.py && git commit -m x' } as never)
 
   // The status is not enough after a commit, the diff between the two commits is asked as well
-  expect(started.includes('git diff --name-status --no-renames aaa bbb')).toEqual(true)
+  expect(started.includes('git -c core.quotePath=false diff --name-status --no-renames aaa bbb')).toEqual(true)
 
   const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
   // A deleted file has no size any more: two files of 1 KB each remain
@@ -1837,4 +1842,196 @@ test('a failed save of the ticks shows a toast', GERMAN, async ($, on) => {
   const dialog = await $.ui.mount({ ...MOUNT, requestId: 'turbo-befehle', surface: 'terminal' })
   await dialog.press({ key: 'pick:daily' })
   expect(toasts.some(one => one.includes('ließ sich nicht speichern'))).toEqual(true)
+})
+
+const OK = (stdout = '', exitCode = 0, stderr = '') => ({
+  value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false },
+})
+
+test('a list with Windows line endings can be ticked and keeps them', () => {
+  const file = '- [ ] One\r\n- [ ] Two\r\n'
+  const item = parseTodos(file)[0] as never
+  expect(changeTodo(file, item, now => ({ ...now, isDone: true }))).toEqual('- [x] One\r\n- [ ] Two\r\n')
+  expect(changeTodo(file, item, () => undefined)).toEqual('- [ ] Two\r\n')
+  expect(clearDoneTodos('- [x] One\r\n- [ ] Two\r\n')).toEqual('- [ ] Two\r\n')
+  expect(addTodo(file, 'Three')).toEqual(`${file}- [ ] Three\r\n`)
+})
+
+test('tidying a list with Windows line endings archives each task once', async ($, on) => {
+  const disk = todoHost(on)
+  disk.content = '- [x] Done\r\n- [ ] Open\r\n'
+
+  await $.command.run({ command: 'turbo', args: 'todo' } as never)
+  const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+  await ui.press({ key: 'notice:accept' })
+  for (let i = 0; i < 4; i += 1) if (await ui.find({ key: 'todo:tidy' })) await ui.press({ key: 'todo:tidy' })
+  const archive = Object.values(disk.files).join('')
+  expect(archive.split('Done').length - 1).toEqual(1)
+})
+
+test('the sample folder never reaches the stored repo folders', async ($, on) => {
+  const kept: unknown[] = []
+  on('store.set', (_$, e) => {
+    kept.push([e.key, e.value])
+    return { value: undefined }
+  })
+  on('clock.now', () => ({ value: 1760000000000 }))
+  on('process.run', () => OK())
+  await $.command.run({ command: 'turbo', args: 'demo' } as never)
+  const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+  await ui.press({ key: 'repos:remove:/home/sam/projects' })
+  await $.command.run({ command: 'turbo', args: 'repos /other' } as never)
+  expect(kept.filter(one => (one as unknown[])[0] === 'reposRoots')).toEqual([])
+})
+
+test('sample data during a run stays untouched and the repos can be read again afterwards', async ($, on) => {
+  on('store.set', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 1760000000000 }))
+  on('fs.list', () => ({ value: [{ name: 'secret-repo', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.stat', () => ({ value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }))
+  let release: () => void = () => undefined
+  let hold = false
+  let statusCalls = 0
+  on('process.run', async (_$, e) => {
+    if (e.argv[1] === 'status') {
+      statusCalls += 1
+      if (hold)
+        await new Promise<void>(done => {
+          release = done
+        })
+    }
+    return OK('# branch.head main\n# branch.ab +0 -2\n')
+  })
+  await $.command.run({ command: 'turbo', args: 'repos /repos' } as never)
+  hold = true
+  const running = $.command.run({ command: 'turbo', args: 'repos' } as never)
+  for (let i = 0; i < 5000 && statusCalls < 2; i += 1) await Promise.resolve()
+  if (statusCalls < 2) throw new Error('second read never started')
+  await $.command.run({ command: 'turbo', args: 'demo' } as never)
+  hold = false
+  release()
+  await running
+  const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+  const real = await ui.find({ text: /secret-repo/ })
+  const sample = await ui.find({ text: /website/ })
+  await $.command.run({ command: 'turbo', args: 'demo' } as never)
+  const before = statusCalls
+  await $.command.run({ command: 'turbo', args: 'repos' } as never)
+  expect({ real: real !== undefined, sample: sample !== undefined, readsAgain: statusCalls > before }).toEqual({
+    real: false,
+    sample: true,
+    readsAgain: true,
+  })
+})
+
+test(
+  '/turbo feed off stays off even with a feed in the options',
+  { options: { ticketFeed: 'my-feed' } },
+  async ($, on) => {
+    on('store.get', (_$, e) => ({ value: e.key === 'feedCommand' ? '' : undefined }))
+    on('store.set', () => ({ value: undefined }))
+    on('clock.now', () => ({ value: 1760000000000 }))
+    on('process.run', () => OK())
+    await $.command.run({ command: 'turbo', args: 'lang en' } as never)
+    const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+    expect(await ui.find({ key: 'fold:feed' })).toEqual(undefined)
+  },
+)
+
+test('[sync all] says how many repos could not be fetched', async ($, on) => {
+  const toasts: string[] = []
+  on('ui.toast', (_$, e) => {
+    toasts.push(JSON.stringify(e))
+    return { value: undefined }
+  })
+  on('store.set', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 1760000000000 }))
+  on('fs.list', () => ({ value: [{ name: 'one', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] }))
+  on('fs.stat', () => ({ value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }))
+  on('process.run', (_$, e) =>
+    e.argv[1] === 'fetch'
+      ? OK('', 128, 'fatal: could not resolve host')
+      : OK('# branch.head main\n# branch.ab +0 -0\n'),
+  )
+  await $.command.run({ command: 'turbo', args: 'repos /repos' } as never)
+  const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+  await ui.press({ key: 'notice:accept' })
+  await ui.press({ key: 'repos:sync' })
+  await ui.press({ key: 'repos:sync' })
+  expect(toasts.join(' | ')).toMatch(/1 not fetched/)
+})
+
+test('two ticks in quick succession both reach the file', async ($, on) => {
+  const disk = todoHost(on)
+  disk.content = '- [ ] One\n- [ ] Two\n'
+
+  await $.command.run({ command: 'turbo', args: 'todo' } as never)
+  const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+  await ui.press({ key: 'notice:accept' })
+  await Promise.all([ui.press({ key: 'todo:done:0' }), ui.press({ key: 'todo:done:1' })])
+  expect(disk.content).toEqual('- [x] One\n- [x] Two\n')
+})
+
+test('the same file in two spellings is one entry', async ($, on) => {
+  on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 1, isLink: false } }))
+  on('process.run', () => OK())
+  on('tool.call', { tool: 'Write' }, () => ({
+    result: { type: 'create', filePath: 'x', content: 'x', structuredPatch: [], originalFile: null },
+  }))
+  await $.tool.call({ tool: 'Write', file_path: 'C:\\x\\a.md', content: 'x' } as never)
+  await $.tool.call({ tool: 'Write', file_path: 'C:/x/a.md', content: 'x' } as never)
+  const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+  const keys = (await ui.findAll({ type: 'Button' }))
+    .map(one => String(one.key))
+    .filter(key => key.startsWith('copy-path:'))
+  expect(keys.length === 1 ? 'one' : keys).toEqual('one')
+})
+
+test('a tick keeps what another session ticked in the meantime', async ($, on) => {
+  let content = '- /alpha\n'
+  on('env.get', (_$, e) => ({ value: e.name === 'HOME' ? '/home/sam' : undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 1760000000000 }))
+  on('process.run', () => OK())
+  on('fs.exists', (_$, e) => ({ value: e.path.includes('turbo-mod-commands') }))
+  on('fs.read', (_$, e) => ({ value: e.path.includes('turbo-mod-commands') ? content : '' }))
+  on('fs.write', (_$, e) => {
+    content = e.text
+    return { value: undefined }
+  })
+  on('command.list', () => ({ value: ['alpha', 'beta', 'gamma'].map(name => ({ name, description: name })) }) as never)
+  on('ui.open', () => ({ value: { isPlaced: true } }) as never)
+  await $.command.run({ command: 'turbo', args: 'commands' } as never)
+  const ui = await $.ui.mount({ ...MOUNT, requestId: 'turbo-befehle', surface: 'terminal' })
+  content = '- /alpha\n- /beta\n'
+  await ui.press({ key: 'pick:gamma' })
+  expect(content).toMatch(/beta/)
+})
+
+test('a semicolon in a name never starts a second command in Windows Terminal', () => {
+  const wt = { os: 'windows', terminal: 'wt' } as const
+  expect(openEditorArgv(wt, 'nvim', 'C:\\a;calc.md', 'C:\\x;y')?.slice(6)).toEqual([
+    'C:\\x\\;y',
+    'nvim',
+    'C:\\a\\;calc.md',
+  ])
+  const own = terminalActions(wt, 'C:\\x;y').flatMap(action => (action.key === 'close-last' ? [] : action.argv))
+  // Only the separator before swap-pane is a real one
+  expect(own.filter(one => /(^|[^\\]);/.test(one))).toEqual([';'])
+})
+
+test('folders without a repo do not count against the limit of repos', async ($, on) => {
+  on('store.set', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 1760000000000 }))
+  const names = [...Array.from({ length: 250 }, (_one, index) => `plain-${index}`), 'last-repo']
+  on('fs.list', () => ({ value: names.map(name => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false })) }))
+  on('fs.stat', (_$, e) =>
+    e.path.includes('last-repo')
+      ? { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }
+      : { value: { kind: 'other', size: 0, mtimeMs: 0, isLink: false } },
+  )
+  on('process.run', () => OK('# branch.head main\n# branch.ab +0 -2\n'))
+  await $.command.run({ command: 'turbo', args: 'repos /repos' } as never)
+  const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+  expect(await ui.find({ text: /last-repo/ })).toBeDefined()
 })

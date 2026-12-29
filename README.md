@@ -153,8 +153,8 @@ open.
   behind, since reading alone never contacts a server.
 - `[sync all]` first fetches everything like `[fetch all]`, then runs `git pull --ff-only` in
   every repo that is behind and has neither changed files nor own commits. The others stay
-  untouched, the message at the end counts pulled, skipped and failed repos. Since the button
-  changes many repos at once, it needs a second press.
+  untouched, the message at the end counts pulled, skipped and failed repos and those whose fetch
+  failed. Since the button changes many repos at once, it needs a second press.
 - More than six repos with changes stand on pages, `◂ 1-6 of 13 ▸` pages through them like the
   files.
 - `[add folder]` adds another folder, the `×` in front of a folder removes it from the list.
@@ -193,7 +193,7 @@ With jira-timesheet installed and set up, switch the widget on:
 ```
 
 If `jira-timesheet` is not on the PATH, give the full path. A path with blanks goes in double
-quotes. `/turbo feed off` switches the widget off again.
+quotes. `/turbo feed off` switches the widget off again, also when the option `ticketFeed` is set.
 
 The mod runs the command when you open the widget, on `[refresh]` and every ten minutes while
 it is open, and lists what comes back: the ticket key as a link, the title behind it, eight
@@ -374,7 +374,8 @@ own and sends nothing to a server of mine.
   nothing from the conversation: no extra arguments, no input. Only the words of the setting run.
 
 The PowerShell scripts for closing a pane, the clipboard and the folder dialog are fixed text in
-`hooks/platform.ts`. Nothing is downloaded, and none of them runs another script.
+`hooks/platform.ts`. Text to copy and file paths reach the clipboard script in an environment
+variable, never as part of the script. Nothing is downloaded, and none of them runs another script.
 
 **What it reads**
 
