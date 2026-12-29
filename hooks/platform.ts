@@ -145,9 +145,10 @@ export const pickFolderArgv = (host: HostInfo, title: string): string[] => {
 /**
  * Command that prints the full path of a program. A new pane inherits the environment of the
  * terminal and not that of Claude Code, so the bare name is not always enough there.
+ * `$PATH:` keeps where.exe out of the current folder, a repo could bring its own nvim.cmd.
  */
 export const whereArgv = (host: HostInfo, program: string): string[] =>
-  host.os === 'windows' ? ['where.exe', program] : ['which', program]
+  host.os === 'windows' ? ['where.exe', `$PATH:${program}`] : ['which', program]
 
 /** Splits a list of folders written with ; or line breaks, without blanks and without duplicates. */
 export const splitRoots = (text: string): string[] => [

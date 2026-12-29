@@ -280,7 +280,7 @@ test('pickFolderArgv picks the matching dialog per system', () => {
 })
 
 test('the editor is looked up via where or which, a path counts as found', () => {
-  expect(whereArgv({ os: 'windows', terminal: 'wt' }, 'nvim')).toEqual(['where.exe', 'nvim'])
+  expect(whereArgv({ os: 'windows', terminal: 'wt' }, 'nvim')).toEqual(['where.exe', '$PATH:nvim'])
   expect(whereArgv({ os: 'linux', terminal: 'tmux' }, 'nvim')).toEqual(['which', 'nvim'])
   expect(isPath('nvim')).toEqual(false)
   expect(isPath('C:\\Tools\\nvim.exe')).toEqual(true)
