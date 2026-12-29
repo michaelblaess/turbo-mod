@@ -102,6 +102,27 @@ Code, sie ist "early access" und ändert sich zwischen Versionen.
   so fällt auch ein Absturz auf, nach dem `running` noch auf true steht. Ohne die Datei gibt es
   den Abschnitt nicht, auch keine Trennlinie.
 
+## Aufbau des Codes
+
+`hooks/register.tsx` war bis 0.17.2 eine Datei mit 2.443 Zeilen. Seitdem gilt:
+
+- `register.tsx` meldet nur die Hooks an, `turbo.ts` beantwortet `/turbo`, `start.ts` holt den
+  Zustand zurück und startet die Taktgeber.
+- `actions/` tut etwas (Git, Dateien, TODO-Liste), je Thema eine Datei. `widgets/` zeichnet, je
+  Abschnitt des Panes eine Datei. `widgets/view.tsx` liest den Zustand einmal je Zeichnen und
+  verteilt die Zeilen, weil die Dateiliste den Rest bekommt.
+- Die Module direkt unter `hooks/` (`git.ts`, `todo.ts` und weitere) kennen `$` nicht und sind
+  deshalb ohne Host testbar.
+
+Claude Code liest den Quelltext, bevor es ihn lädt. Drei Regeln folgen daraus, belegt mit
+`claude plugin validate`:
+
+- Über eine Dateigrenze geht `$` nur an eine `function`-Deklaration, nicht an eine Pfeilfunktion.
+- Jede Datei benennt die Werte, die sie liest oder schreibt, selbst mit `atom`. Die Startwerte
+  stehen einmal in `state.ts`.
+- Namen von Befehl und Pane stehen in den Matchern von `register.tsx` ausgeschrieben. Eine
+  importierte Konstante erscheint in der Validierung nur als `?`.
+
 ## Zweige und Releases
 
 Seit dem 12.10.2026 ist der Mod im Plugin-Verzeichnis von Anthropic eingereicht. Das
@@ -115,7 +136,7 @@ Verzeichnis folgt `main` und liest dort etwa alle sechs Stunden neue Commits. Je
 - **Feature-Zweige werden gepusht.** Das Verzeichnis sieht nur `main`, ein gepushter Zweig
   schadet also nicht. Er ist die Sicherung und der Weg auf den anderen Rechner.
 - **Ein Merge nach `main` ist ein Release.** Der Zweig kommt als ein Commit nach `main`
-  (Squash), mit neuer Versionsnummer in `plugin.json` und `register.tsx`. Der Commit bekommt
+  (Squash), mit neuer Versionsnummer in `plugin.json` und `hooks/about.ts`. Der Commit bekommt
   einen Tag `vX.Y.Z`.
 - **Vor dem Merge muss `npm run check` grün sein.** Das fasst Biome, `tsc`,
   `claude plugin validate` und `claude plugin test` zusammen.

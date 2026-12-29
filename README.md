@@ -10,7 +10,8 @@
 A side pane for [Claude Code](https://claude.com/claude-code). It sits to the right of the
 conversation and shows what you otherwise keep asking for:
 
-- **Files** - every file Claude wrote in this session, with buttons to open or copy it
+- **Files** - the files Claude wrote in this session, also those from a shell command in the
+  scratchpad, a temporary folder or another repo, with buttons to open or copy them
 - **Terminal** - split the window or open a new tab, in the folder you are working in
 - **Repos** - which of your git repos have uncommitted changes or unpushed commits, with a
   pull button next to each
@@ -33,7 +34,7 @@ Everything in square brackets is a button, and so are the single arrows and the 
 
 > turbo-mod is a *mod*: a Claude Code plugin that draws its own surface. The mod interface of
 > Claude Code is early access and may change between releases. turbo-mod was built and tested
-> with Claude Code 2.1.291.
+> with Claude Code 2.1.358.
 
 ## What you need
 
@@ -103,7 +104,8 @@ columns wide. In a narrower window, type `/turbo`.
 ### Files
 
 Every file Claude wrote through `Write`, `Edit` or `NotebookEdit`, newest on top. Files a shell
-command created or changed in a git repo are listed as well:
+command created or changed are listed as well, in the repo, in the scratchpad of the session and
+in other folders the command names:
 
 - a running number, in the order the files were first written
 - `+` for a new file, `~` for a changed one, `-` for a deleted one
@@ -383,7 +385,8 @@ variable, never as part of the script. Nothing is downloaded, and none of them r
 - Context size and plan limits as Claude Code reports them.
 - These environment variables and no others: `OS`, `WT_SESSION`, `TMUX`, `KITTY_WINDOW_ID`,
   `KITTY_LISTEN_ON` and `TERM_PROGRAM` to find your terminal, `HOME` and `USERPROFILE` to find
-  your home folder, and `TURBO_MOD_REPOS` for the repo folder. `KITTY_LISTEN_ON` is the path of
+  your home folder, `TEMP` and `TMPDIR` for the temporary folder a shell command names, and
+  `TURBO_MOD_REPOS` for the repo folder. `KITTY_LISTEN_ON` is the path of
   kitty's control socket, not a secret.
 - `~/.retro-amp/now-playing.json`, if it exists: state, artist, title and time of the track
   retro-amp plays.
@@ -417,8 +420,8 @@ list that lies inside a git repo.
 - `session.start`: opens the pane.
 - `command.run`, only for `/turbo`: answers its own subcommands. It does not see other slash
   commands and does not change them.
-- `tool.call`: notes the path of a file Claude wrote, and after a shell command checks which
-  files changed. It lets every call through unchanged and never blocks one.
+- `tool.call`: notes the path of a file Claude wrote, and reads the text of a shell command for the paths
+  it names and compares before and after which files changed. It lets every call through unchanged and never blocks one.
 - `session.measure`, `ui.focus` and `ui.render`: the context size for the Claude widget, and
   drawing the pane.
 
@@ -433,11 +436,13 @@ when you click, the mod does not load them.
 
 ## Limits
 
-- Files from a shell command (a redirect, a copy, a script) are found through git. After every
-  command the mod asks for the state of the repo the session runs in, including a new commit.
-  Outside a git repo, and in a repo other than the one of the session, it does not see them.
-- A file git ignores does not show up after a shell command.
-- A command that changes more than 25 files counts as a pull, a checkout or an install and is
+- A shell command does not say which files it writes. The mod therefore looks in three places,
+  before and after each command: git in the repo of the session and in repos the command goes to
+  with `cd` or `git -C`, the scratchpad with its subfolders, and the files the command names.
+- Outside those places it does not see a file whose name only comes up inside a script, nor what a
+  command in the background writes later.
+- A file git ignores in one of these repos does not show up after a shell command.
+- A command that changes more than 25 files in one place counts as a pull, a checkout or an install and is
   not listed.
 - A shell command that deletes a file is only noticed if the file was already in the list or
   the deletion was committed.
@@ -483,6 +488,9 @@ npm run format     # let Biome fix formatting and what it can fix safely
 
 Biome lints and formats `hooks/` and `types/`, the generated `hooks/palettes.ts` is left out.
 `package-lock.json` is not committed, it depends on the registry of the machine.
+
+`hooks/register.tsx` only registers the hooks. What the mod does lies in `hooks/actions/`, what it
+draws in `hooks/widgets/`, one file per topic or section.
 
 Texts live in `hooks/texts.ts`, one block per language. The palettes in `hooks/palettes.ts`
 are a snapshot written by `tools/snapshot_palettes.py`. What is planned and what was decided

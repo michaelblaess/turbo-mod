@@ -63,6 +63,7 @@ import {
   statusPathIn,
   trackName,
 } from './retroamp'
+import { isInside, shellPaths } from './shell'
 import { findLanguage, textsFor } from './texts'
 import { findTheme, lookFor, themeNames } from './theme'
 import {
@@ -1049,8 +1050,128 @@ test('a shell call that commits lists its files, a deleted file stays struck thr
   expect(await ui.findAll({ text: /lange da\.md/ })).toEqual([])
 })
 
-test('outside a git repo a shell call asks git once and lists nothing', GERMAN, async ($, on) => {
+test('shellPaths reads the paths out of a command, with cd, ~, variables and the spelling of Git Bash', () => {
+  const ground = {
+    cwd: 'C:\\repo',
+    home: 'C:\\Users\\me',
+    temp: 'C:\\Temp',
+    vars: { HOME: 'C:\\Users\\me', TEMP: 'C:\\Temp' },
+  }
+  const named = (command: string) => shellPaths(command, ground).named
+  expect(named('echo x > /tmp/a.txt')).toEqual(['C:\\Temp\\a.txt'])
+  expect(named('cp a.md /c/work/b.md')).toEqual(['C:\\work\\b.md', 'C:\\repo\\a.md'])
+  expect(named('S="C:/work/x"; python "$S/run.py"')).toContain('C:\\work\\x\\run.py')
+  expect(named('$d = \'C:\\work\'; Set-Content "$d\\b.txt" 1')).toContain('C:\\work\\b.txt')
+  expect(named('Set-Content $env:TEMP\\c.txt 1')).toEqual(['C:\\Temp\\c.txt'])
+  expect(named('cat "~/my notes/d e.md"')).toContain('C:\\Users\\me\\my notes\\d e.md')
+  expect(named('tool --out=~/e.json')).toEqual(['C:\\Users\\me\\e.json'])
+  expect(named(`python -c "open('C:\\\\work\\\\f.txt','w')"`)).toContain('C:\\work\\f.txt')
+  // Not a file on this machine, or not known before the command runs
+  expect(named('curl https://example.com/a.html; ls *.md; cat $X/g.md; type \\\\server\\share\\h.md')).toEqual([])
+
+  const other = shellPaths('cd ~/other && echo x > i.md; git -C ../third add .', ground)
+  expect(other.folders).toEqual(['C:\\Users\\me\\other', 'C:\\Users\\me\\third'])
+  expect(other.named).toContain('C:\\Users\\me\\other\\i.md')
+
+  const posix = { cwd: '/repo', home: '/home/me', temp: '', vars: {} }
+  expect(shellPaths('echo x > /tmp/a.txt', posix).named).toEqual(['/tmp/a.txt'])
+  expect(isInside('/repo/a/b.md', '/repo')).toEqual(true)
+  expect(isInside('/repo-two/b.md', '/repo')).toEqual(false)
+  expect(isInside('c:/Repo/b.md', 'C:\\repo\\')).toEqual(true)
+})
+
+test(
+  'a shell call lists what it writes to the scratchpad, to named files and to another repo',
+  GERMAN,
+  async ($, on) => {
+    // A file system in memory: path to time of the last write
+    const disk = new Map([
+      ['/pad/alt.txt', 1],
+      ['/pad/sub/geaendert.txt', 1],
+      ['/tmp/gelesen.log', SHELL_START + 1],
+      ['/ziel/leer.txt', 1],
+    ])
+    const git: string[] = []
+    // On Windows the paths arrive with a drive and backslashes
+    const plain = (path: unknown) =>
+      String(path)
+        .replace(/^[A-Za-z]:/, '')
+        .replaceAll('\\', '/')
+    const isFolder = (path: string) => [...disk.keys()].some(one => one.startsWith(`${path}/`))
+    on('clock.now', () => ({ value: SHELL_START }))
+    on('session.cwd', () => ({ value: '/repo' }))
+    on('session.info', () => ({ value: { transcriptPath: '', scratchpadDir: '/pad' } }) as never)
+    on('fs.list', (_$, e) => {
+      const dir = plain(e.path)
+      const inside = [...disk.keys()].filter(one => one.startsWith(`${dir}/`))
+      const names = [...new Set(inside.map(one => one.slice(dir.length + 1).split('/')[0] ?? ''))]
+
+      return {
+        value: names.map(name => {
+          const mtimeMs = disk.get(`${dir}/${name}`)
+
+          return {
+            name,
+            kind: mtimeMs === undefined ? 'dir' : 'file',
+            size: 1024,
+            mtimeMs: mtimeMs ?? 0,
+            isLink: false,
+          }
+        }),
+      }
+    })
+    on('fs.stat', (_$, e) => {
+      const mtimeMs = disk.get(plain(e.path))
+      if (mtimeMs !== undefined) return { value: { kind: 'file', size: 1024, mtimeMs, isLink: false } }
+
+      return isFolder(plain(e.path)) ? { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } } : NO_FILE
+    })
+    on('process.run', (_$, e) => {
+      const cwd = e.init?.cwd ?? ''
+      git.push(`${cwd}: ${e.argv[1]}`)
+      if (e.argv[1] === 'rev-parse') return { value: { ...RAN_OK, stdout: `${cwd}\naaa\n` } }
+
+      return { value: { ...RAN_OK, stdout: `# branch.oid aaa\n${cwd === '/zwei' ? '? notiz.md\n' : ''}` } }
+    })
+    on('tool.call', { tool: 'Bash' }, () => {
+      disk.set('/pad/sub/geaendert.txt', SHELL_START + 5)
+      disk.set('/pad/sub/neu.txt', SHELL_START + 5)
+      disk.set('/tmp/benannt.txt', SHELL_START + 5)
+      // A copy that keeps the old time still is a new file
+      disk.set('/ziel/kopie.pdf', 7)
+      disk.set('/zwei/notiz.md', SHELL_START + 5)
+
+      return { result: { stdout: '', stderr: '', interrupted: false } } as never
+    })
+
+    const command = 'cat /tmp/gelesen.log > /tmp/benannt.txt; cp -p /quelle/kopie.pdf /ziel; cd /zwei && python x.py'
+    await $.tool.call({ tool: 'Bash', command } as never)
+
+    expect(git.includes('/zwei: -c')).toEqual(true)
+    const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+    expect(await ui.find({ text: /5 Dateien · 5,0 KB/ })).toBeDefined()
+    const seen: string[] = []
+    for (let turn = 0; turn < 2; turn += 1) {
+      for (const name of [
+        'geaendert.txt',
+        'neu.txt',
+        'benannt.txt',
+        'kopie.pdf',
+        'notiz.md',
+        'alt.txt',
+        'gelesen.log',
+      ]) {
+        if ((await ui.findAll({ text: new RegExp(`^${name.replace('.', '\\.')}$`) })).length > 0) seen.push(name)
+      }
+      await ui.press({ key: 'files:next' })
+    }
+    expect([...new Set(seen)].sort()).toEqual(['benannt.txt', 'geaendert.txt', 'kopie.pdf', 'neu.txt', 'notiz.md'])
+  },
+)
+
+test('outside a git repo a shell call lists the file it names', GERMAN, async ($, on) => {
   const started: string[] = []
+  let isWritten = false
   on('clock.now', () => ({ value: SHELL_START }))
   on('session.cwd', () => ({ value: '/tmp' }))
   on('process.run', (_$, e) => {
@@ -1058,14 +1179,21 @@ test('outside a git repo a shell call asks git once and lists nothing', GERMAN, 
 
     return { value: { ...RAN_OK, exitCode: 128, stdout: '', stderr: 'fatal: not a git repository' } }
   })
-  on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: SHELL_START + 500, isLink: false } }))
-  on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', interrupted: false } }) as never)
+  on('fs.stat', () =>
+    isWritten ? { value: { kind: 'file', size: 1, mtimeMs: SHELL_START + 500, isLink: false } } : NO_FILE,
+  )
+  on('tool.call', { tool: 'Bash' }, () => {
+    isWritten = true
+
+    return { result: { stdout: '', stderr: '', interrupted: false } } as never
+  })
 
   await $.tool.call({ tool: 'Bash', command: 'echo x > a.md' } as never)
 
   expect(started).toEqual(['git rev-parse --show-toplevel HEAD'])
   const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
-  expect(await ui.find({ text: /Noch nichts geschrieben/ })).toBeDefined()
+  expect(await ui.find({ text: /1 Datei/ })).toBeDefined()
+  expect(await ui.find({ text: /a\.md/ })).toBeDefined()
 })
 
 test('a shell call that touches dozens of files is a pull or an install and lists nothing', GERMAN, async ($, on) => {

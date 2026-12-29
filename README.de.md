@@ -10,8 +10,9 @@
 Ein Pane für [Claude Code](https://claude.com/claude-code). Es steht rechts neben dem Gespräch
 und zeigt, wonach Du sonst immer wieder fragst:
 
-- **Dateien** - jede Datei, die Claude in dieser Sitzung geschrieben hat, mit Knöpfen zum
-  Öffnen und Kopieren
+- **Dateien** - die Dateien, die Claude in dieser Sitzung geschrieben hat, auch per Shell-Kommando
+  im Scratchpad, in einem temporären Ordner oder in einem anderen Repo, mit Knöpfen zum Öffnen und
+  Kopieren
 - **Terminal** - das Fenster teilen oder einen neuen Tab öffnen, im Ordner, in dem Du arbeitest
 - **Repos** - welche Deiner Git-Repos offene Änderungen oder nicht gepushte Commits haben, mit
   einem Pull-Knopf an jedem
@@ -35,7 +36,7 @@ Alles in eckigen Klammern ist ein Knopf, ebenso die einzelnen Pfeile und das Kre
 
 > turbo-mod ist ein *Mod*: ein Plugin für Claude Code, das eine eigene Fläche zeichnet. Die
 > Mod-Schnittstelle von Claude Code ist "early access" und kann sich zwischen Versionen ändern.
-> turbo-mod wurde mit Claude Code 2.1.291 gebaut und getestet.
+> turbo-mod wurde mit Claude Code 2.1.358 gebaut und getestet.
 
 ## Was Du brauchst
 
@@ -110,7 +111,8 @@ das Pane auf Deutsch.
 ### Dateien
 
 Jede Datei, die Claude über `Write`, `Edit` oder `NotebookEdit` geschrieben hat, die jüngste oben.
-Dazu kommen Dateien, die ein Shell-Kommando in einem Git-Repo angelegt oder geändert hat:
+Dazu kommen Dateien, die ein Shell-Kommando angelegt oder geändert hat, im Repo, im Scratchpad der
+Sitzung und in anderen Ordnern, die das Kommando nennt:
 
 - laufende Nummer in der Reihenfolge des ersten Schreibens
 - `+` für neu angelegt, `~` für geändert, `-` für gelöscht
@@ -399,7 +401,8 @@ nichts, und keines davon startet ein weiteres Skript.
 - Kontextgröße und Limits, wie Claude Code sie meldet.
 - Diese Umgebungsvariablen und keine anderen: `OS`, `WT_SESSION`, `TMUX`, `KITTY_WINDOW_ID`,
   `KITTY_LISTEN_ON` und `TERM_PROGRAM`, um das Terminal zu erkennen, `HOME` und `USERPROFILE` für
-  den Benutzerordner und `TURBO_MOD_REPOS` für den Repo-Ordner. `KITTY_LISTEN_ON` ist der Pfad
+  den Benutzerordner, `TEMP` und `TMPDIR` für den temporären Ordner, den ein Shell-Kommando nennt,
+  und `TURBO_MOD_REPOS` für den Repo-Ordner. `KITTY_LISTEN_ON` ist der Pfad
   zum Steuer-Socket von kitty, kein Geheimnis.
 - `~/.retro-amp/now-playing.json`, wenn es sie gibt: Zustand, Interpret, Titel und Zeit des
   Stücks, das retro-amp spielt.
@@ -435,8 +438,9 @@ die in einem Git-Repo liegt, schreibt der Mod nicht.
 - `session.start`: öffnet das Pane.
 - `command.run`, nur für `/turbo`: beantwortet die eigenen Unterbefehle. Andere Slash-Befehle
   sieht er nicht und ändert sie nicht.
-- `tool.call`: merkt sich den Pfad einer Datei, die Claude geschrieben hat, und prüft nach einem
-  Shell-Kommando, welche Dateien sich geändert haben. Jeder Aufruf geht unverändert durch,
+- `tool.call`: merkt sich den Pfad einer Datei, die Claude geschrieben hat, liest aus dem Text
+  eines Shell-Kommandos die genannten Pfade und vergleicht vorher und nachher, welche Dateien sich
+  geändert haben. Jeder Aufruf geht unverändert durch,
   blockiert wird keiner.
 - `session.measure`, `ui.focus` und `ui.render`: die Kontextgröße für das Claude-Widget und das
   Zeichnen des Panes.
@@ -452,11 +456,13 @@ sie beim Klick, der Mod lädt sie nicht.
 
 ## Grenzen
 
-- Dateien aus einem Shell-Kommando (Umleitung, Kopie, ein Skript) findet der Mod über git. Er fragt
-  nach jedem Kommando den Stand des Repos ab, in dem die Sitzung läuft, auch einen neuen Commit.
-  Außerhalb eines Git-Repos und in einem anderen Repo als dem der Sitzung sieht er sie nicht.
-- Eine Datei, die git ignoriert, erscheint nach einem Shell-Kommando nicht.
-- Ändert ein Kommando mehr als 25 Dateien, gilt es als Pull, Checkout oder Installation und
+- Ein Shell-Kommando sagt nicht, welche Dateien es schreibt. Der Mod schaut deshalb vor und nach
+  jedem Kommando an drei Stellen: über git im Repo der Sitzung und in Repos, in die das Kommando mit
+  `cd` oder `git -C` geht, im Scratchpad samt Unterordnern und bei den Dateien, die das Kommando nennt.
+- An anderen Orten sieht er keine Datei, deren Name erst in einem Skript entsteht, und auch nicht,
+  was ein Kommando im Hintergrund später schreibt.
+- Eine Datei, die git in einem dieser Repos ignoriert, erscheint nach einem Shell-Kommando nicht.
+- Ändert ein Kommando an einer Stelle mehr als 25 Dateien, gilt es als Pull, Checkout oder Installation und
   wird nicht aufgelistet.
 - Ein Shell-Kommando, das eine Datei löscht, wird nur erkannt, wenn die Datei schon in der Liste
   stand oder die Löschung committet wurde.
@@ -507,6 +513,9 @@ npm run format     # Biome richtet die Formatierung und was sich gefahrlos beheb
 
 Biome prüft und formatiert `hooks/` und `types/`, die erzeugte `hooks/palettes.ts` bleibt außen
 vor. `package-lock.json` wird nicht committet, es hängt an der Registry des Rechners.
+
+`hooks/register.tsx` meldet nur die Hooks an. Was der Mod tut, liegt in `hooks/actions/`, was er
+zeichnet, in `hooks/widgets/`, je Thema oder Abschnitt eine Datei.
 
 Die Texte liegen in `hooks/texts.ts`, ein Block je Sprache. Die Paletten in
 `hooks/palettes.ts` sind ein Schnappschuss, geschrieben von `tools/snapshot_palettes.py`.
