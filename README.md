@@ -493,8 +493,7 @@ Biome lints and formats `hooks/` and `types/`, the generated `hooks/palettes.ts`
 draws in `hooks/widgets/`, one file per topic or section.
 
 Texts live in `hooks/texts.ts`, one block per language. The palettes in `hooks/palettes.ts`
-are a snapshot written by `tools/snapshot_palettes.py`. What is planned and what was decided
-is in [PLAN.md](PLAN.md) (German).
+are a snapshot written by `tools/snapshot_palettes.py`.
 
 ## License
 

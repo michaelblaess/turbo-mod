@@ -519,7 +519,6 @@ zeichnet, in `hooks/widgets/`, je Thema oder Abschnitt eine Datei.
 
 Die Texte liegen in `hooks/texts.ts`, ein Block je Sprache. Die Paletten in
 `hooks/palettes.ts` sind ein Schnappschuss, geschrieben von `tools/snapshot_palettes.py`.
-Was geplant ist und was entschieden wurde, steht in [PLAN.md](PLAN.md).
 
 ## Lizenz
 

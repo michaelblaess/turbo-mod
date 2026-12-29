@@ -4,3 +4,6 @@
 # Development tools, see package.json. The lockfile depends on the registry of the machine.
 node_modules/
 package-lock.json
+
+# Internal plans stay local
+PLAN*.md
