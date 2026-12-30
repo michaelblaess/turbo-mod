@@ -17,7 +17,7 @@ conversation and shows what you otherwise keep asking for:
   pull button next to each
 - **Claude** - how much of your limits is used, when they reset and how full the context is
 - **New tickets** - optional, off by default: new tickets from your ticket system. Needs a second
-  program on your machine, for Jira that is [jira-timesheet](https://github.com/michaelblaess/jira-timesheet)
+  program on your machine, for Jira that is [ticketprofiler-tui](https://github.com/michaelblaess/ticketprofiler-tui)
 - **TODO** - a plain list for ideas and reminders. It is kept as a Markdown file on your
   machine
 
@@ -184,17 +184,17 @@ within five seconds.
 ### New tickets (optional)
 
 **Needs a second program that is installed on your machine.** The mod never talks to a ticket
-system itself and knows no credentials. For Jira that program is [jira-timesheet](https://github.com/michaelblaess/jira-timesheet),
-version 1.25.0 or newer. Without it, or a command of your own that does the same, the widget
+system itself and knows no credentials. For Jira that program is [ticketprofiler-tui](https://github.com/michaelblaess/ticketprofiler-tui),
+version 2.0.0 or newer. Without it, or a command of your own that does the same, the widget
 stays off.
 
-With jira-timesheet installed and set up, switch the widget on:
+With ticketprofiler-tui installed and set up, switch the widget on:
 
 ```
-/turbo feed jira-timesheet --new-tickets-json
+/turbo feed ticketprofiler-tui --new-tickets-json
 ```
 
-If `jira-timesheet` is not on the PATH, give the full path. A path with blanks goes in double
+If `ticketprofiler-tui` is not on the PATH, give the full path. A path with blanks goes in double
 quotes. `/turbo feed off` switches the widget off again, also when the option `ticketFeed` is set.
 
 The mod runs the command when you open the widget, on `[refresh]` and every ten minutes while

@@ -19,7 +19,7 @@ und zeigt, wonach Du sonst immer wieder fragst:
 - **Claude** - wie viel von Deinen Limits verbraucht ist, wann sie zurückgesetzt werden und wie
   voll der Kontext ist
 - **Neue Tickets** - optional, in der Vorgabe aus: neue Tickets aus Deinem Ticketsystem. Braucht
-  ein zweites Programm auf Deinem Rechner, für Jira ist das [jira-timesheet](https://github.com/michaelblaess/jira-timesheet)
+  ein zweites Programm auf Deinem Rechner, für Jira ist das [ticketprofiler-tui](https://github.com/michaelblaess/ticketprofiler-tui)
 - **TODO** - eine einfache Liste für Ideen und Erinnerungen. Sie liegt als Markdown-Datei auf
   Deinem Rechner
 
@@ -193,16 +193,16 @@ Klick innerhalb von fünf Sekunden.
 
 **Braucht ein zweites Programm, das auf Deinem Rechner installiert ist.** Der Mod spricht nie
 selbst mit einem Ticketsystem und kennt keine Zugangsdaten. Für Jira ist dieses Programm
-[jira-timesheet](https://github.com/michaelblaess/jira-timesheet), ab Version 1.25.0. Ohne
-jira-timesheet oder einen eigenen Befehl, der dasselbe leistet, bleibt das Widget aus.
+[ticketprofiler-tui](https://github.com/michaelblaess/ticketprofiler-tui), ab Version 2.0.0. Ohne
+ticketprofiler-tui oder einen eigenen Befehl, der dasselbe leistet, bleibt das Widget aus.
 
-Ist jira-timesheet installiert und eingerichtet, schaltest Du das Widget so ein:
+Ist ticketprofiler-tui installiert und eingerichtet, schaltest Du das Widget so ein:
 
 ```
-/turbo feed jira-timesheet --new-tickets-json
+/turbo feed ticketprofiler-tui --new-tickets-json
 ```
 
-Liegt `jira-timesheet` nicht im PATH, gib den vollen Pfad an. Ein Pfad mit Leerzeichen steht in
+Liegt `ticketprofiler-tui` nicht im PATH, gib den vollen Pfad an. Ein Pfad mit Leerzeichen steht in
 doppelten Anführungszeichen. `/turbo feed aus` schaltet das Widget wieder ab, auch wenn die Option
 `ticketFeed` gesetzt ist.
 
