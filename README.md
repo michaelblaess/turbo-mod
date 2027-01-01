@@ -7,8 +7,8 @@
 
 ---
 
-A side pane for [Claude Code](https://claude.com/claude-code). It sits to the right of the
-conversation and shows what you otherwise keep asking for:
+Your sidekick for [Claude Code](https://claude.com/claude-code). It sits in a pane to the right of
+the conversation, keeps an eye on things for you and lends a hand at the push of a button:
 
 - **Files** - the files Claude wrote in this session, also those from a shell command in the
   scratchpad, a temporary folder or another repo, with buttons to open or copy them

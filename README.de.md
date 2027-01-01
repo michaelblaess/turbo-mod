@@ -7,8 +7,8 @@
 
 ---
 
-Ein Pane für [Claude Code](https://claude.com/claude-code). Es steht rechts neben dem Gespräch
-und zeigt, wonach Du sonst immer wieder fragst:
+Dein Sidekick für [Claude Code](https://claude.com/claude-code). Er sitzt in einem Pane rechts neben
+dem Gespräch, behält für Dich den Überblick und hilft auf Knopfdruck:
 
 - **Dateien** - die Dateien, die Claude in dieser Sitzung geschrieben hat, auch per Shell-Kommando
   im Scratchpad, in einem temporären Ordner oder in einem anderen Repo, mit Knöpfen zum Öffnen und
