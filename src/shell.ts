@@ -16,7 +16,7 @@ export type ShellPaths = {
 // A long script holds many words that only look like a path
 const MAX_NAMED = 150
 
-const MAX_FOLDERS = 3
+const MAX_GUESSED_FOLDERS = 3
 
 const isDrive = (path: string): boolean => /^[A-Za-z]:[\\/]/.test(path)
 
@@ -32,15 +32,15 @@ export const isInside = (path: string, folder: string): boolean => {
 
 // Resolves . and .. so that one file has one spelling
 const folded = (path: string): string => {
-  const start = isDrive(path) ? path.slice(0, 2).toUpperCase() : ''
+  const drive = isDrive(path) ? path.slice(0, 2).toUpperCase() : ''
   const parts: string[] = []
-  for (const part of path.slice(start.length).split(/[\\/]+/)) {
+  for (const part of path.slice(drive.length).split(/[\\/]+/)) {
     if (part === '' || part === '.') continue
     if (part === '..') parts.pop()
     else parts.push(part)
   }
 
-  return start === '' ? `/${parts.join('/')}` : `${start}\\${parts.join('\\')}`
+  return drive === '' ? `/${parts.join('/')}` : `${drive}\\${parts.join('\\')}`
 }
 
 /** The absolute path a word of a command means, undefined if it cannot be one. */
@@ -113,13 +113,13 @@ export const shellPaths = (command: string, ground: ShellGround): ShellPaths => 
   // Absolute paths first, they count even when the many words of a script fill the list
   const isFixed = (word: string): boolean => isAbsolute(word) || word.startsWith('~')
   for (const word of [...words.filter(isFixed), ...words.filter(one => !isFixed(one))]) {
-    for (const base of isFixed(word) ? [ground.cwd] : [ground.cwd, ...folders.slice(0, MAX_FOLDERS)]) {
+    for (const base of isFixed(word) ? [ground.cwd] : [ground.cwd, ...folders.slice(0, MAX_GUESSED_FOLDERS)]) {
       const path = resolved(word, base, ground)
       if (path !== undefined && named.size < MAX_NAMED) named.set(pathKey(path), path)
     }
   }
 
-  return { named: [...named.values()], folders: folders.slice(0, MAX_FOLDERS) }
+  return { named: [...named.values()], folders: folders.slice(0, MAX_GUESSED_FOLDERS) }
 }
 
 /** The file names among paths, for a copy that only names the folder it goes to. */

@@ -376,7 +376,7 @@ own and sends nothing to a server of mine.
   nothing from the conversation: no extra arguments, no input. Only the words of the setting run.
 
 The PowerShell scripts for closing a pane, the clipboard and the folder dialog are fixed text in
-`hooks/platform.ts`. Text to copy and file paths reach the clipboard script in an environment
+`src/platform.ts`. Text to copy and file paths reach the clipboard script in an environment
 variable, never as part of the script. Nothing is downloaded, and none of them runs another script.
 
 **What it reads**
@@ -482,17 +482,22 @@ On load, Claude Code writes the types of the mod interface to `.claude-plugin/ty
 
 ```
 npm install        # once: Biome and TypeScript, only for development
+npm run build      # join src/ into hooks/register.tsx, after every change
 npm run check      # Biome, tsc, claude plugin validate, claude plugin test
 npm run format     # let Biome fix formatting and what it can fix safely
 ```
 
-Biome lints and formats `hooks/` and `types/`, the generated `hooks/palettes.ts` is left out.
+Biome lints and formats `src/` and `types/`, the generated `src/palettes.ts` is left out.
 `package-lock.json` is not committed, it depends on the registry of the machine.
 
-`hooks/register.tsx` only registers the hooks. What the mod does lies in `hooks/actions/`, what it
-draws in `hooks/widgets/`, one file per topic or section.
+The sources lie in `src/`. `src/register.tsx` only registers the hooks. What the mod does lies in
+`src/actions/`, what it draws in `src/widgets/`, one file per topic or section.
 
-Texts live in `hooks/texts.ts`, one block per language. The palettes in `hooks/palettes.ts`
+Claude Code loads `hooks/register.tsx`. `tools/build.mjs` joins all sources into that one file, with
+types and comments, because the plugin directory of Anthropic follows the host interface only within
+a single file. Do not edit it by hand. `npm run check` fails if it is out of date.
+
+Texts live in `src/texts.ts`, one block per language. The palettes in `src/palettes.ts`
 are a snapshot written by `tools/snapshot_palettes.py`.
 
 ## License

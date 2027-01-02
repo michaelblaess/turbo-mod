@@ -55,7 +55,7 @@ export const shortenDir = (dir: string, room: number): string =>
   dir.length <= room ? dir : `...${dir.slice(dir.length - Math.max(1, room - 3))}`
 
 /** Tokens in short form: 950, 84k, 1.2M. */
-export const formatTokens = (tokens: number): string =>
+export const formatContextSize = (tokens: number): string =>
   tokens >= 1000000
     ? `${(tokens / 1000000).toFixed(1)}M`
     : tokens >= 1000

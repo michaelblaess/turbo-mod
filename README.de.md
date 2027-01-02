@@ -390,7 +390,7 @@ er nicht, und an einen Server von mir geht nichts.
   nur, was in der Einstellung steht.
 
 Die PowerShell-Skripte zum Schließen eines Panes, für die Zwischenablage und den Ordnerdialog
-stehen als fester Text in `hooks/platform.ts`. Kopierte Texte und Dateipfade bekommt das Skript
+stehen als fester Text in `src/platform.ts`. Kopierte Texte und Dateipfade bekommt das Skript
 für die Zwischenablage in einer Umgebungsvariable, nie als Teil des Skripts. Heruntergeladen wird
 nichts, und keines davon startet ein weiteres Skript.
 
@@ -507,18 +507,24 @@ Beim Laden legt Claude Code die Typen der Mod-Schnittstelle nach `.claude-plugin
 
 ```
 npm install        # einmal: Biome und TypeScript, nur für die Entwicklung
+npm run build      # fügt src/ zu hooks/register.tsx zusammen, nach jeder Änderung
 npm run check      # Biome, tsc, claude plugin validate, claude plugin test
 npm run format     # Biome richtet die Formatierung und was sich gefahrlos beheben lässt
 ```
 
-Biome prüft und formatiert `hooks/` und `types/`, die erzeugte `hooks/palettes.ts` bleibt außen
+Biome prüft und formatiert `src/` und `types/`, die erzeugte `src/palettes.ts` bleibt außen
 vor. `package-lock.json` wird nicht committet, es hängt an der Registry des Rechners.
 
-`hooks/register.tsx` meldet nur die Hooks an. Was der Mod tut, liegt in `hooks/actions/`, was er
-zeichnet, in `hooks/widgets/`, je Thema oder Abschnitt eine Datei.
+Die Quellen liegen in `src/`. `src/register.tsx` meldet nur die Hooks an. Was der Mod tut, liegt in
+`src/actions/`, was er zeichnet, in `src/widgets/`, je Thema oder Abschnitt eine Datei.
 
-Die Texte liegen in `hooks/texts.ts`, ein Block je Sprache. Die Paletten in
-`hooks/palettes.ts` sind ein Schnappschuss, geschrieben von `tools/snapshot_palettes.py`.
+Claude Code lädt `hooks/register.tsx`. `tools/build.mjs` fügt alle Quellen zu dieser einen Datei
+zusammen, mit Typen und Kommentaren, weil das Plugin-Verzeichnis von Anthropic die Schnittstelle nur
+innerhalb einer Datei verfolgt. Bitte nicht von Hand ändern. `npm run check` schlägt fehl, wenn sie
+veraltet ist.
+
+Die Texte liegen in `src/texts.ts`, ein Block je Sprache. Die Paletten in
+`src/palettes.ts` sind ein Schnappschuss, geschrieben von `tools/snapshot_palettes.py`.
 
 ## Lizenz
 

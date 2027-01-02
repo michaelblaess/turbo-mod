@@ -77,9 +77,9 @@ async function readTopHead($: EngineInterface, cwd: string): Promise<RepoPoint |
   return top.length > 0 && head.length > 0 ? { top, head } : undefined
 }
 
-type Stamp = { path: string; size: number; mtimeMs: number }
-
 type Stamps = Map<string, Stamp>
+
+type Stamp = { path: string; size: number; mtimeMs: number }
 
 /** Size and time of the files that exist among the paths, and which of the paths are folders. */
 async function stampsOf($: EngineInterface, paths: readonly string[]): Promise<{ files: Stamps; folders: string[] }> {

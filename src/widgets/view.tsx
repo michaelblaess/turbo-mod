@@ -39,6 +39,8 @@ const todo = atom({ plugin: 'turbo-mod', key: 'todo' } as const, NO_TODO)
 const music = atom({ plugin: 'turbo-mod', key: 'music' } as const, NO_MUSIC)
 
 // Dirty repos per page and files that always stay visible, the host scrolls the pane beyond that
+export type View = Awaited<ReturnType<typeof readView>>
+
 const REPO_PAGE = 6
 
 const MIN_FILES = 3
@@ -265,5 +267,3 @@ export async function readView($: EngineInterface, e: RenderInput<'Pane'>, edito
     rule,
   }
 }
-
-export type View = Awaited<ReturnType<typeof readView>>

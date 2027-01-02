@@ -16,11 +16,11 @@ import {
   barCells,
   dotsFor,
   fileHref,
+  formatContextSize,
   formatDay,
   formatReset,
   formatSize,
   formatStamp,
-  formatTokens,
   formatUsd,
   shortenDir,
   splitPath,
@@ -724,9 +724,9 @@ test('tokens, reset time, dollars and ticket keys are formatted', () => {
   expect(barCells(1, 20)).toEqual(1)
   expect(barCells(48, 20)).toEqual(10)
   expect(barCells(140, 20)).toEqual(20)
-  expect(formatTokens(950)).toEqual('950')
-  expect(formatTokens(84400)).toEqual('84k')
-  expect(formatTokens(1200000)).toEqual('1.2M')
+  expect(formatContextSize(950)).toEqual('950')
+  expect(formatContextSize(84400)).toEqual('84k')
+  expect(formatContextSize(1200000)).toEqual('1.2M')
   const now = new Date(2026, 9, 8, 15, 0, 0).getTime()
   expect(formatReset(new Date(2026, 9, 8, 17, 30, 0).toISOString(), now)).toEqual('17:30')
   expect(formatReset(new Date(2026, 9, 12, 9, 0, 0).toISOString(), now)).toEqual('12.10. 09:00')

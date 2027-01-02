@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import { openCommandDialog } from '../actions/commands'
 import { isSecondPress } from '../actions/common'
 import { clearSession, compactSession, readUsage } from '../actions/session'
-import { barCells, formatClock, formatReset, formatTokens, formatUsd } from '../format'
+import { barCells, formatClock, formatContextSize, formatReset, formatUsd } from '../format'
 import { CLAUDE_SHEET } from '../platform'
 import type { View } from './view'
 
@@ -77,7 +77,7 @@ export function sessionWidget($: EngineInterface, view: View) {
           meter(
             t.context,
             contextPercent,
-            `${formatTokens(usageState.tokens)} ${t.of} ${formatTokens(usageState.window)}${
+            `${formatContextSize(usageState.tokens)} ${t.of} ${formatContextSize(usageState.window)}${
               usageState.usd >= 0 ? ` · ${t.cost} ${formatUsd(usageState.usd, language)}` : ''
             }`,
           )}

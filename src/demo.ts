@@ -36,7 +36,11 @@ export const demoState = (now: number): DemoState => {
     untracked,
     isRead: true,
   })
-  const ticket = (key: string, summary: string) => ({ key, summary, url: `https://tickets.example.com/browse/${key}` })
+  const ticket = (id: string, summary: string) => ({
+    key: id,
+    summary,
+    url: `https://tickets.example.com/browse/${id}`,
+  })
 
   return {
     files: [

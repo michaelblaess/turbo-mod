@@ -79,7 +79,7 @@ export const formatPlayTime = (seconds: number): string => {
 export const trackName = (now: NowPlaying): string =>
   now.artist.length > 0 && now.title.length > 0 ? `${now.artist} - ${now.title}` : now.displayName
 
-const inHome = (home: string, file: string): string => {
+const inRetroAmpHome = (home: string, file: string): string => {
   const base = home.replace(/[\\/]+$/, '')
   const slash = base.includes('\\') ? '\\' : '/'
 
@@ -87,7 +87,7 @@ const inHome = (home: string, file: string): string => {
 }
 
 /** Full path of the status file below the home folder, with the slashes of that folder. */
-export const statusPathIn = (home: string): string => inHome(home, STATUS_FILE)
+export const statusPathIn = (home: string): string => inRetroAmpHome(home, STATUS_FILE)
 
 /** Full path of the control file next to it. */
-export const controlPathIn = (home: string): string => inHome(home, CONTROL_FILE)
+export const controlPathIn = (home: string): string => inRetroAmpHome(home, CONTROL_FILE)

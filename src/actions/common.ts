@@ -60,7 +60,7 @@ export async function isSecondPress($: EngineInterface, key: string): Promise<bo
 export const queued = () => {
   let last: Promise<unknown> = Promise.resolve()
 
-  return <T>(work: () => Promise<T>): Promise<T> => {
+  return function inTurn<T>(work: () => Promise<T>): Promise<T> {
     const result = last.then(work)
     last = result.catch(() => undefined)
 

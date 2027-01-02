@@ -1,6 +1,6 @@
-"""Writes the palettes from textual-themes to hooks/palettes.ts as a one-time snapshot.
+"""Writes the palettes from textual-themes to src/palettes.ts as a one-time snapshot.
 
-Usage:  python -I tools/snapshot_palettes.py <folder-with-textual_themes> hooks/palettes.ts
+Usage:  python -I tools/snapshot_palettes.py <folder-with-textual_themes> src/palettes.ts
 
 The first argument is the folder that contains the textual_themes package (site-packages
 or an unpacked wheel). Running it again overwrites manual changes to the target file.

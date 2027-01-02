@@ -1,7 +1,7 @@
 // Name, version and addresses of the mod.
 
 // Must match the version in .claude-plugin/plugin.json
-export const VERSION = '0.18.0'
+export const VERSION = '0.18.1'
 
 export const PANE = 'turbo-mod'
 
