@@ -109,10 +109,16 @@ for (const [, name] of joined.matchAll(/^(?:export )?(?:async )?function (\w+)(?
   if ((joined.match(again) ?? []).length > 1) fail(`${owners.get(name)}: another source declares ${name} as well`)
 }
 
-const hidden =
-  /^type (\w+)\b[^\n]*>\n(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)?\n)*(?:export )?(?:async )?function (\w+)\(\s*\$:/gm
-for (const [, type, name] of joined.matchAll(hidden)) {
-  fail(`${owners.get(name)}: ${name} follows the type ${type}, put something else between them`)
+let typeBefore = ''
+for (const line of joined.split('\n')) {
+  // Blank lines and comments do not count as something in between
+  if (/^\s*(?:$|\/\/|\/\*|\*)/.test(line)) continue
+
+  const taker = line.match(/^(?:export )?(?:async )?function (\w+)\(\s*(?:\$:|$)/)?.[1]
+  if (typeBefore !== '' && taker !== undefined) {
+    fail(`${owners.get(taker)}: ${taker} follows the type ${typeBefore}, put something else between them`)
+  }
+  typeBefore = line.endsWith('>') ? (line.match(/^type (\w+)/)?.[1] ?? '') : ''
 }
 
 const list = names => [...names].sort().join(', ')
